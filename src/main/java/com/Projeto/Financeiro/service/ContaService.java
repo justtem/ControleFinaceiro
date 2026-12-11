@@ -33,13 +33,24 @@ public class ContaService {
 
     // Cadastrar conta
     public ContaResponse cadastrar(ContaRequest dados, Usuario usuario) {
+        String nomeNormalizado = dados.nome().trim();
+
+        if (contaRepository.existsByNomeIgnoreCaseAndUsuario_Id(nomeNormalizado, usuario.getId())) {
+            throw new IllegalArgumentException(
+                "Já existe uma conta cadastrada com este nome."
+            );
+        }
 
         Conta conta = new Conta(
-            dados.nome(),
+            nomeNormalizado,
             dados.tipo(),
             dados.saldoInicial(),
             usuario
         );
+
+        if (dados.ativa() != null) {
+            conta.setAtiva(dados.ativa());
+        }
 
         Conta salva = contaRepository.save(conta);
 
@@ -72,10 +83,20 @@ public class ContaService {
             long usuarioId) {
 
         Conta conta = buscarEntidadePorId(id, usuarioId);
+        String nomeNormalizado = dados.nome().trim();
 
-        conta.setNome(dados.nome());
+        if (contaRepository.existsByNomeIgnoreCaseAndUsuario_IdAndIdNot(nomeNormalizado, usuarioId, id)) {
+            throw new IllegalArgumentException(
+                "Já existe uma conta cadastrada com este nome."
+            );
+        }
+
+        conta.setNome(nomeNormalizado);
         conta.setTipo(dados.tipo());
         conta.setSaldoInicial(dados.saldoInicial());
+        if (dados.ativa() != null) {
+            conta.setAtiva(dados.ativa());
+        }
 
         Conta atualizada = contaRepository.save(conta);
 

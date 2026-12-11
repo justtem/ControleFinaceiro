@@ -12,9 +12,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.Projeto.Financeiro.dto.AtualizarPerfilRequest;
 import com.Projeto.Financeiro.dto.ExportacaoDadosLgpdResponse;
-import com.Projeto.Financeiro.dto.UsuarioRequest;
 import com.Projeto.Financeiro.model.Usuario;
+import com.Projeto.Financeiro.security.JwtService;
 import com.Projeto.Financeiro.service.CategoriaService;
 import com.Projeto.Financeiro.service.ContaService;
 import com.Projeto.Financeiro.service.LancamentoService;
@@ -32,18 +33,21 @@ public class UsuarioController {
     private final ContaService contaService;
     private final LancamentoService lancamentoService;
     private final MetaFinanceiraService metaFinanceiraService;
+    private final JwtService jwtService;
 
     public UsuarioController(
             UsuarioService usuarioService,
             CategoriaService categoriaService,
             ContaService contaService,
             LancamentoService lancamentoService,
-            MetaFinanceiraService metaFinanceiraService) {
+            MetaFinanceiraService metaFinanceiraService,
+            JwtService jwtService) {
         this.usuarioService = usuarioService;
         this.categoriaService = categoriaService;
         this.contaService = contaService;
         this.lancamentoService = lancamentoService;
         this.metaFinanceiraService = metaFinanceiraService;
+        this.jwtService = jwtService;
     }
 
     @GetMapping("/me")
@@ -67,19 +71,21 @@ public class UsuarioController {
     }
 
     @PutMapping("/me")
-    public ResponseEntity<UsuarioResponse> atualizarUsuarioAutenticado(
+    public ResponseEntity<UsuarioAtualizadoResponse> atualizarUsuarioAutenticado(
             @AuthenticationPrincipal Usuario usuario,
-            @Valid @RequestBody UsuarioRequest dados) {
+            @Valid @RequestBody AtualizarPerfilRequest dados) {
 
         Usuario atualizado = usuarioService.atualizar(usuario, dados);
+        String novoToken = jwtService.gerarTokens(atualizado);
 
-        UsuarioResponse resposta = new UsuarioResponse(
+        UsuarioAtualizadoResponse resposta = new UsuarioAtualizadoResponse(
             atualizado.getId(),
             atualizado.getNome(),
             atualizado.getEmail(),
             atualizado.getDataCadastro(),
             atualizado.getDataAceiteTermos(),
-            atualizado.getVersaoTermos()
+            atualizado.getVersaoTermos(),
+            novoToken
         );
 
         return ResponseEntity.ok(resposta);
@@ -126,6 +132,17 @@ public class UsuarioController {
         LocalDateTime dataCadastro,
         LocalDateTime dataAceiteTermos,
         String versaoTermos
+    ) {
+    }
+
+    public record UsuarioAtualizadoResponse(
+        long id,
+        String nome,
+        String email,
+        LocalDateTime dataCadastro,
+        LocalDateTime dataAceiteTermos,
+        String versaoTermos,
+        String token
     ) {
     }
 }

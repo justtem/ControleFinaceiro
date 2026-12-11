@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Shield, Download, Trash2, UserCheck } from 'lucide-react';
 import { api, authStorage } from '../services/api';
 import { formatDateTime } from '../utils/formatters';
@@ -6,9 +6,17 @@ import { formatDateTime } from '../utils/formatters';
 export default function PerfilLgpdView({ usuario, onUserUpdated, onAccountDeleted, notify }) {
   const [nome, setNome] = useState(usuario?.nome || '');
   const [email, setEmail] = useState(usuario?.email || '');
-  const [senha, setSenha] = useState('');
+  const [senhaAtual, setSenhaAtual] = useState('');
+  const [novaSenha, setNovaSenha] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [confirmacaoExclusao, setConfirmacaoExclusao] = useState('');
+
+  useEffect(() => {
+    if (usuario) {
+      setNome(usuario.nome || '');
+      setEmail(usuario.email || '');
+    }
+  }, [usuario]);
 
   const handleAtualizarPerfil = async (e) => {
     e.preventDefault();
@@ -17,12 +25,17 @@ export default function PerfilLgpdView({ usuario, onUserUpdated, onAccountDelete
       const atualizado = await api.usuarios.atualizar({
         nome: nome.trim(),
         email: email.trim(),
-        senha,
-        aceitouTermos: true,
+        senhaAtual,
+        novaSenha: novaSenha || null,
       });
-      setSenha('');
+      if (atualizado?.token) {
+        authStorage.setToken(atualizado.token);
+      }
+      const { token: _novoToken, ...perfilAtualizado } = atualizado;
+      setSenhaAtual('');
+      setNovaSenha('');
       notify('Dados atualizados.', 'success');
-      onUserUpdated(atualizado);
+      onUserUpdated(perfilAtualizado);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -163,16 +176,28 @@ export default function PerfilLgpdView({ usuario, onUserUpdated, onAccountDelete
           </div>
 
           <div>
-            <label className="label-shares">Senha (nova ou atual para confirmar)</label>
+            <label className="label-shares">Senha Atual (obrigatória para confirmar)</label>
             <input
               type="password"
               required
-              minLength={8}
               maxLength={100}
               className="input-shares"
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
-              placeholder="Mínimo de 8 caracteres (letras e números)"
+              value={senhaAtual}
+              onChange={(e) => setSenhaAtual(e.target.value)}
+              placeholder="Digite sua senha atual"
+            />
+          </div>
+
+          <div>
+            <label className="label-shares">Nova Senha (opcional)</label>
+            <input
+              type="password"
+              minLength={12}
+              maxLength={100}
+              className="input-shares"
+              value={novaSenha}
+              onChange={(e) => setNovaSenha(e.target.value)}
+              placeholder="Mínimo de 12 caracteres (deixe em branco para manter)"
             />
           </div>
 

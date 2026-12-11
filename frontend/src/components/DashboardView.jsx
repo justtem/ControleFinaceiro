@@ -24,11 +24,17 @@ export default function DashboardView({ onNavigate, notify }) {
   const [focoGrafico, setFocoGrafico] = useState(null);
 
   const carregarDashboard = useCallback(async () => {
+    if (modoFiltro === 'mensal' && (Number(ano) < 1900 || Number(ano) > 2100)) {
+      return;
+    }
+    if (modoFiltro === 'periodo' && dataInicio && dataFim && dataFim < dataInicio) {
+      return;
+    }
     setCarregando(true);
     try {
       const res =
         modoFiltro === 'mensal'
-          ? await api.dashboard.mensal(ano, mes)
+          ? await api.dashboard.mensal(Number(ano), mes)
           : await api.dashboard.resumo(dataInicio, dataFim);
       setDados(res);
     } catch (err) {
@@ -164,7 +170,13 @@ export default function DashboardView({ onNavigate, notify }) {
             </button>
             <button
               type="button"
-              onClick={() => setModoFiltro('periodo')}
+              onClick={() => {
+                if (!dataInicio && !dataFim && dados?.dataInicio && dados?.dataFim) {
+                  setDataInicio(dados.dataInicio);
+                  setDataFim(dados.dataFim);
+                }
+                setModoFiltro('periodo');
+              }}
               style={{
                 border: 'none',
                 borderRadius: '99px',
@@ -203,8 +215,10 @@ export default function DashboardView({ onNavigate, notify }) {
               </select>
               <input
                 type="number"
+                min={1900}
+                max={2100}
                 value={ano}
-                onChange={(e) => setAno(Number(e.target.value))}
+                onChange={(e) => setAno(e.target.value)}
                 className="input-shares tabular"
                 style={{ width: '94px', padding: '8px 12px', fontSize: '14px' }}
                 aria-label="Ano"
@@ -215,13 +229,20 @@ export default function DashboardView({ onNavigate, notify }) {
               <input
                 type="date"
                 value={dataInicio}
-                onChange={(e) => setDataInicio(e.target.value)}
+                onChange={(e) => {
+                  const novaDataInicio = e.target.value;
+                  setDataInicio(novaDataInicio);
+                  if (novaDataInicio && dataFim && dataFim < novaDataInicio) {
+                    setDataFim(novaDataInicio);
+                  }
+                }}
                 className="input-shares tabular"
                 style={{ width: 'auto', padding: '8px 12px', fontSize: '14px' }}
                 aria-label="Data inicial"
               />
               <input
                 type="date"
+                min={dataInicio || undefined}
                 value={dataFim}
                 onChange={(e) => setDataFim(e.target.value)}
                 className="input-shares tabular"

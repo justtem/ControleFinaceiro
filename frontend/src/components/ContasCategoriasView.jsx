@@ -10,9 +10,25 @@ import {
   X,
   ArrowUpRight,
   ArrowDownRight,
+  Sparkles,
+  Power,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { formatCurrency, TIPO_CONTA_LABELS } from '../utils/formatters';
+
+const CATEGORIAS_PADRAO = {
+  RECEITA: [
+    { nome: 'Salário', tipo: 'RECEITA', descricao: 'Remuneração mensal e pró-labore' },
+    { nome: 'Freelance', tipo: 'RECEITA', descricao: 'Serviços extras e projetos' },
+    { nome: 'Rendimentos', tipo: 'RECEITA', descricao: 'Dividendos, juros e aplicações' },
+  ],
+  DESPESA: [
+    { nome: 'Alimentação', tipo: 'DESPESA', descricao: 'Supermercado, restaurantes e refeições' },
+    { nome: 'Lazer', tipo: 'DESPESA', descricao: 'Entretenimento, passeios e assinaturas' },
+    { nome: 'Contas', tipo: 'DESPESA', descricao: 'Moradia, energia, água e serviços fixos' },
+    { nome: 'Transporte', tipo: 'DESPESA', descricao: 'Combustível, transporte público e deslocamentos' },
+  ],
+};
 
 export default function ContasCategoriasView({ notify }) {
   const [contas, setContas] = useState([]);
@@ -24,12 +40,14 @@ export default function ContasCategoriasView({ notify }) {
   const [nomeConta, setNomeConta] = useState('');
   const [tipoConta, setTipoConta] = useState('CONTA_DIGITAL');
   const [saldoInicial, setSaldoInicial] = useState('0.00');
+  const [contaAtiva, setContaAtiva] = useState(true);
 
   const [modalCat, setModalCat] = useState(false);
   const [catId, setCatId] = useState(null);
   const [nomeCat, setNomeCat] = useState('');
   const [tipoCat, setTipoCat] = useState('DESPESA');
   const [descCat, setDescCat] = useState('');
+  const [criandoPadrao, setCriandoPadrao] = useState(false);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -54,12 +72,28 @@ export default function ContasCategoriasView({ notify }) {
       nome: nomeConta.trim(),
       tipo: tipoConta,
       saldoInicial: Number(saldoInicial),
+      ativa: contaAtiva,
     };
     try {
       if (contaId) await api.contas.atualizar(contaId, payload);
       else await api.contas.cadastrar(payload);
       notify('Conta salva.', 'success');
       setModalConta(false);
+      carregar();
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  };
+
+  const alternarStatusConta = async (c) => {
+    try {
+      await api.contas.atualizar(c.id, {
+        nome: c.nome,
+        tipo: c.tipo,
+        saldoInicial: Number(c.saldoInicial),
+        ativa: !c.ativa,
+      });
+      notify(c.ativa ? 'Conta inativada.' : 'Conta reativada.', 'success');
       carregar();
     } catch (err) {
       notify(err.message, 'error');
@@ -103,6 +137,21 @@ export default function ContasCategoriasView({ notify }) {
       carregar();
     } catch (err) {
       notify(err.message, 'error');
+    }
+  };
+
+  const criarCategoriasPadrao = async (tipoGrupo) => {
+    const sugestoes = CATEGORIAS_PADRAO[tipoGrupo] || [];
+    if (!sugestoes.length) return;
+    setCriandoPadrao(true);
+    try {
+      await Promise.all(sugestoes.map((cat) => api.categorias.cadastrar(cat)));
+      notify('Categorias sugeridas adicionadas.', 'success');
+      carregar();
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setCriandoPadrao(false);
     }
   };
 
@@ -159,6 +208,7 @@ export default function ContasCategoriasView({ notify }) {
               setNomeConta('');
               setTipoConta('CONTA_DIGITAL');
               setSaldoInicial('0.00');
+              setContaAtiva(true);
               setModalConta(true);
             }}
             className="btn-primary"
@@ -179,7 +229,11 @@ export default function ContasCategoriasView({ notify }) {
             {contas.map((c) => {
               const IconeModalidade = obterIconeConta(c.tipo);
               return (
-                <div key={c.id} className="bank-card">
+                <div
+                  key={c.id}
+                  className="bank-card"
+                  style={{ opacity: c.ativa ? 1 : 0.68 }}
+                >
                   {/* Topo do Cartão: Ícone + Badge + Ações com Ícones Discretos */}
                   <div
                     style={{
@@ -189,7 +243,7 @@ export default function ContasCategoriasView({ notify }) {
                       gap: '12px',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                       <div
                         style={{
                           width: '40px',
@@ -204,16 +258,31 @@ export default function ContasCategoriasView({ notify }) {
                       >
                         <IconeModalidade
                           size={19}
-                          color="var(--color-signal-violet)"
+                          color={c.ativa ? 'var(--color-signal-violet)' : 'var(--color-smoke)'}
                           strokeWidth={1.85}
                         />
                       </div>
                       <span className="badge-shares badge-neutral">
                         {TIPO_CONTA_LABELS[c.tipo] || c.tipo}
                       </span>
+                      {!c.ativa && (
+                        <span className="badge-shares badge-dark">Inativa</span>
+                      )}
                     </div>
 
                     <div style={{ display: 'inline-flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => alternarStatusConta(c)}
+                        className="btn-icon"
+                        title={c.ativa ? 'Inativar conta' : 'Ativar conta'}
+                        aria-label={`${c.ativa ? 'Inativar' : 'Ativar'} conta ${c.nome}`}
+                      >
+                        <Power
+                          size={15}
+                          color={c.ativa ? 'var(--color-functional-green)' : 'var(--color-smoke)'}
+                        />
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -221,6 +290,7 @@ export default function ContasCategoriasView({ notify }) {
                           setNomeConta(c.nome);
                           setTipoConta(c.tipo);
                           setSaldoInicial(String(c.saldoInicial));
+                          setContaAtiva(c.ativa);
                           setModalConta(true);
                         }}
                         className="btn-icon"
@@ -357,9 +427,30 @@ export default function ContasCategoriasView({ notify }) {
                 </div>
 
                 {listaGrupo.length === 0 ? (
-                  <p style={{ color: 'var(--color-smoke)', fontSize: '14px' }}>
-                    Nenhuma categoria em {titulo.toLowerCase()}.
-                  </p>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                    }}
+                  >
+                    <p style={{ color: 'var(--color-smoke)', fontSize: '14px' }}>
+                      Nenhuma categoria em {titulo.toLowerCase()}.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => criarCategoriasPadrao(tipo)}
+                      disabled={criandoPadrao}
+                      className="btn-neutral"
+                    >
+                      <Sparkles size={15} color="var(--color-signal-violet)" />
+                      <span>
+                        {criandoPadrao ? 'Adicionando...' : 'Adicionar sugestões'}
+                      </span>
+                    </button>
+                  </div>
                 ) : (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
                     {listaGrupo.map((cat) => (
@@ -472,6 +563,17 @@ export default function ContasCategoriasView({ notify }) {
                 value={saldoInicial}
                 onChange={(e) => setSaldoInicial(e.target.value)}
               />
+            </div>
+            <div>
+              <label className="label-shares">Status da Conta</label>
+              <select
+                className="input-shares"
+                value={contaAtiva ? 'true' : 'false'}
+                onChange={(e) => setContaAtiva(e.target.value === 'true')}
+              >
+                <option value="true">Ativa</option>
+                <option value="false">Inativa</option>
+              </select>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
               <button

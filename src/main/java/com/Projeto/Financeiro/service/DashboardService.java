@@ -9,12 +9,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.Projeto.Financeiro.dto.ContaResponse;
 import com.Projeto.Financeiro.dto.DashboardResponse;
 import com.Projeto.Financeiro.dto.DespesaCategoriaResponse;
 import com.Projeto.Financeiro.dto.LancamentoResponse;
 import com.Projeto.Financeiro.model.StatusLancamento;
 import com.Projeto.Financeiro.model.TipoLancamento;
+import com.Projeto.Financeiro.repository.ContaRepository;
 import com.Projeto.Financeiro.repository.LancamentoRepository;
 
 @Service
@@ -22,35 +22,31 @@ import com.Projeto.Financeiro.repository.LancamentoRepository;
 public class DashboardService {
 
     private final LancamentoRepository lancamentoRepository;
-    private final ContaService contaService;
+    private final ContaRepository contaRepository;
 
     public DashboardService(
             LancamentoRepository lancamentoRepository,
-            ContaService contaService) {
+            ContaRepository contaRepository) {
         this.lancamentoRepository = lancamentoRepository;
-        this.contaService = contaService;
+        this.contaRepository = contaRepository;
     }
 
     // Resumo geral do Dashboard (se não informar datas, usa o mês atual)
     public DashboardResponse obterResumo(long usuarioId, LocalDate dataInicio, LocalDate dataFim) {
 
-        LocalDate hoje = LocalDate.now();
-        LocalDate inicio = (dataInicio != null) ? dataInicio : hoje.withDayOfMonth(1);
-        LocalDate fim = (dataFim != null) ? dataFim : hoje.withDayOfMonth(hoje.lengthOfMonth());
+        LocalDate[] intervalo = resolverIntervaloDatas(dataInicio, dataFim);
+        LocalDate inicio = intervalo[0];
+        LocalDate fim = intervalo[1];
 
-        if (fim.isBefore(inicio)) {
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "A data final não pode ser anterior à data inicial"
-            );
-        }
-
-        // 1. Saldo Total Consolidado (soma o saldoAtual de todas as contas ativas do usuário)
-        BigDecimal saldoTotal = contaService.listarPorUsuario(usuarioId)
-                .stream()
-                .filter(ContaResponse::ativa)
-                .map(ContaResponse::saldoAtual)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // 1. Saldo Total Consolidado das contas ativas acumulado até a data final do período consultado
+        BigDecimal saldoInicialAtivas = contaRepository.somarSaldoInicialContasAtivas(usuarioId);
+        BigDecimal receitasAteFim = lancamentoRepository.somarValoresContasAtivasAteData(
+                usuarioId, TipoLancamento.RECEITA, StatusLancamento.PAGO, fim);
+        BigDecimal despesasAteFim = lancamentoRepository.somarValoresContasAtivasAteData(
+                usuarioId, TipoLancamento.DESPESA, StatusLancamento.PAGO, fim);
+        BigDecimal saldoTotal = saldoInicialAtivas
+                .add(receitasAteFim)
+                .subtract(despesasAteFim);
 
         // 2. Total de Receitas Pagas no período
         BigDecimal receitasPeriodo = lancamentoRepository.somarValoresPorPeriodo(
@@ -71,9 +67,9 @@ public class DashboardService {
         List<DespesaCategoriaResponse> despesasPorCategoria =
                 lancamentoRepository.somarDespesasPorCategoriaNoPeriodo(usuarioId, inicio, fim);
 
-        // 7. Histórico das 5 movimentações mais recentes
+        // 7. Histórico das 5 movimentações mais recentes dentro do período consultado
         List<LancamentoResponse> ultimasMovimentacoes = lancamentoRepository
-                .findTop5ByUsuario_IdOrderByDataDescIdDesc(usuarioId)
+                .findTop5ByUsuario_IdAndDataBetweenOrderByDataDescIdDesc(usuarioId, inicio, fim)
                 .stream()
                 .map(l -> new LancamentoResponse(
                     l.getId(),
@@ -107,9 +103,30 @@ public class DashboardService {
     public List<DespesaCategoriaResponse> obterDespesasPorCategoria(
             long usuarioId, LocalDate dataInicio, LocalDate dataFim) {
 
+        LocalDate[] intervalo = resolverIntervaloDatas(dataInicio, dataFim);
+
+        return lancamentoRepository.somarDespesasPorCategoriaNoPeriodo(
+                usuarioId, intervalo[0], intervalo[1]);
+    }
+
+    private LocalDate[] resolverIntervaloDatas(LocalDate dataInicio, LocalDate dataFim) {
         LocalDate hoje = LocalDate.now();
-        LocalDate inicio = (dataInicio != null) ? dataInicio : hoje.withDayOfMonth(1);
-        LocalDate fim = (dataFim != null) ? dataFim : hoje.withDayOfMonth(hoje.lengthOfMonth());
+        LocalDate inicio;
+        LocalDate fim;
+
+        if (dataInicio != null && dataFim != null) {
+            inicio = dataInicio;
+            fim = dataFim;
+        } else if (dataInicio != null) {
+            inicio = dataInicio;
+            fim = dataInicio.withDayOfMonth(dataInicio.lengthOfMonth());
+        } else if (dataFim != null) {
+            inicio = dataFim.withDayOfMonth(1);
+            fim = dataFim;
+        } else {
+            inicio = hoje.withDayOfMonth(1);
+            fim = hoje.withDayOfMonth(hoje.lengthOfMonth());
+        }
 
         if (fim.isBefore(inicio)) {
             throw new ResponseStatusException(
@@ -118,7 +135,7 @@ public class DashboardService {
             );
         }
 
-        return lancamentoRepository.somarDespesasPorCategoriaNoPeriodo(usuarioId, inicio, fim);
+        return new LocalDate[] { inicio, fim };
     }
 
     // Consultar resumo de um mês e ano específicos (GET /dashboard/mensal?ano=2026&mes=11)
@@ -127,6 +144,13 @@ public class DashboardService {
         LocalDate hoje = LocalDate.now();
         int anoConsulta = (ano != null) ? ano : hoje.getYear();
         int mesConsulta = (mes != null) ? mes : hoje.getMonthValue();
+
+        if (anoConsulta < 1900 || anoConsulta > 2100) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "O ano deve ser um valor entre 1900 e 2100"
+            );
+        }
 
         if (mesConsulta < 1 || mesConsulta > 12) {
             throw new ResponseStatusException(

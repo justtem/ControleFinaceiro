@@ -29,9 +29,17 @@ public class CategoriaService {
     }
 
     public CategoriaResponse cadastrar(CategoriaRequest dados, Usuario usuario) {
+        String nomeNormalizado = dados.nome().trim();
+
+        if (categoriaRepository.existsByNomeIgnoreCaseAndTipoAndUsuario_Id(
+                nomeNormalizado, dados.tipo(), usuario.getId())) {
+            throw new IllegalArgumentException(
+                "Já existe uma categoria com este nome neste grupo."
+            );
+        }
 
         Categoria categoria = new Categoria(
-            dados.nome(),
+            nomeNormalizado,
             dados.tipo(),
             dados.descricao(),
             usuario
@@ -65,8 +73,24 @@ public class CategoriaService {
             long usuarioId) {
 
         Categoria categoria = buscarEntidadePorId(id, usuarioId);
+        String nomeNormalizado = dados.nome().trim();
 
-        categoria.setNome(dados.nome());
+        if (categoria.getTipo() != dados.tipo()
+                && lancamentoRepository.existsByCategoria_IdAndUsuario_Id(id, usuarioId)) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Não é possível alterar o tipo desta categoria pois já existem lançamentos vinculados a ela"
+            );
+        }
+
+        if (categoriaRepository.existsByNomeIgnoreCaseAndTipoAndUsuario_IdAndIdNot(
+                nomeNormalizado, dados.tipo(), usuarioId, id)) {
+            throw new IllegalArgumentException(
+                "Já existe uma categoria com este nome neste grupo."
+            );
+        }
+
+        categoria.setNome(nomeNormalizado);
         categoria.setTipo(dados.tipo());
         categoria.setDescricao(dados.descricao());
 

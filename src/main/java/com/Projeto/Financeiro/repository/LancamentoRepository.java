@@ -115,7 +115,29 @@ public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
             @Param("dataInicio") LocalDate dataInicio,
             @Param("dataFim") LocalDate dataFim);
 
-    // Busca as 5 movimentações mais recentes do usuário (Histórico do Dashboard)
+    // Soma valores de contas ativas do usuário até uma data limite (para apuração temporal de saldo no Dashboard)
+    @Query("""
+        SELECT COALESCE(SUM(l.valor), 0)
+        FROM Lancamento l
+        WHERE l.usuario.id = :usuarioId
+          AND l.conta.ativa = true
+          AND l.tipo = :tipo
+          AND l.status = :status
+          AND l.data <= :dataFim
+    """)
+    BigDecimal somarValoresContasAtivasAteData(
+            @Param("usuarioId") long usuarioId,
+            @Param("tipo") TipoLancamento tipo,
+            @Param("status") StatusLancamento status,
+            @Param("dataFim") LocalDate dataFim);
+
+    // Busca as 5 movimentações mais recentes do usuário dentro do período consultado
+    List<Lancamento> findTop5ByUsuario_IdAndDataBetweenOrderByDataDescIdDesc(
+            long usuarioId,
+            LocalDate dataInicio,
+            LocalDate dataFim);
+
+    // Busca as 5 movimentações mais recentes do usuário (Histórico geral)
     List<Lancamento> findTop5ByUsuario_IdOrderByDataDescIdDesc(long usuarioId);
 
     // Remove todos os lançamentos do usuário (LGPD - Direito ao Esquecimento)

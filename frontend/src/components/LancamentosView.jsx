@@ -71,6 +71,23 @@ export default function LancamentosView({ notify }) {
   ).length;
 
   const categoriasCompativeis = categorias.filter((c) => c.tipo === form.tipo);
+  const contasAtivas = contas.filter((c) => c.ativa);
+
+  const criarCategoriaRapida = async () => {
+    const padrao =
+      form.tipo === 'RECEITA'
+        ? { nome: 'Salário', tipo: 'RECEITA', descricao: 'Remuneração e entradas' }
+        : { nome: 'Geral', tipo: 'DESPESA', descricao: 'Despesas gerais' };
+    try {
+      const nova = await api.categorias.cadastrar(padrao);
+      const listaCat = await api.categorias.listar();
+      setCategorias(listaCat);
+      setForm((prev) => ({ ...prev, categoriaId: String(nova.id) }));
+      notify(`Categoria "${nova.nome}" criada.`, 'success');
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  };
 
   const abrirNovo = () => {
     const cat = categorias.find((c) => c.tipo === 'DESPESA');
@@ -543,6 +560,25 @@ export default function LancamentosView({ notify }) {
                     </option>
                   ))}
                 </select>
+                {categoriasCompativeis.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={criarCategoriaRapida}
+                    style={{
+                      marginTop: '6px',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--color-signal-violet)',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      fontFamily: 'inherit',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    + Criar categoria "{form.tipo === 'RECEITA' ? 'Salário' : 'Geral'}" agora
+                  </button>
+                )}
               </div>
               <div>
                 <label className="label-shares">Conta</label>
@@ -556,11 +592,21 @@ export default function LancamentosView({ notify }) {
                     Selecione...
                   </option>
                   {contas.map((c) => (
-                    <option key={c.id} value={c.id}>
+                    <option
+                      key={c.id}
+                      value={c.id}
+                      disabled={!c.ativa && String(c.id) !== form.contaId}
+                    >
                       {c.nome}
+                      {c.ativa ? '' : ' (Inativa)'}
                     </option>
                   ))}
                 </select>
+                {contasAtivas.length === 0 && (
+                  <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--color-smoke)' }}>
+                    Cadastre ou ative uma conta em Contas & Categorias primeiro.
+                  </div>
+                )}
               </div>
             </div>
 

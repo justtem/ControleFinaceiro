@@ -75,7 +75,8 @@ class FinanceiroApplicationTests {
         mockMvc.perform(post("/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(jsonCadastro))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.mensagem").exists());
 
         // 2. FAZER LOGIN E CAPTURAR O TOKEN JWT (POST /auth/login)
         String jsonLogin = """
@@ -94,6 +95,12 @@ class FinanceiroApplicationTests {
 
         String token = extrairCampoJson(resultadoLogin, "token");
         String bearerToken = "Bearer " + token;
+
+        // 2.1. VERIFICAR CATEGORIAS PADRÃO CRIADAS AUTOMATICAMENTE NO CADASTRO (GET /categorias)
+        mockMvc.perform(get("/categorias")
+                .header("Authorization", bearerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4));
 
         // 3. CRIAR CATEGORIA DE RECEITA E DE DESPESA (POST /categorias)
         MvcResult resCatReceita = mockMvc.perform(post("/categorias")
@@ -123,6 +130,19 @@ class FinanceiroApplicationTests {
                 .andExpect(status().isCreated())
                 .andReturn();
         long categoriaDespesaId = Long.parseLong(extrairCampoJson(resCatDespesa, "id"));
+
+        // 3.1. BLOQUEAR DUPLICIDADE DE CATEGORIA COM MESMO NOME E TIPO (409 Conflict)
+        mockMvc.perform(post("/categorias")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Mercado",
+                        "tipo": "DESPESA",
+                        "descricao": "Tentativa duplicada"
+                    }
+                """))
+                .andExpect(status().isConflict());
 
         // 4. CRIAR CONTA COM SALDO INICIAL DE R$ 1000.00 (POST /contas)
         MvcResult resConta = mockMvc.perform(post("/contas")
@@ -209,6 +229,34 @@ class FinanceiroApplicationTests {
                 """.formatted(categoriaReceitaId, contaId)))
                 .andExpect(status().isBadRequest());
 
+        // 7.1. TESTAR PROTEÇÃO RN03 NA EDIÇÃO DE CATEGORIA: Impedir troca de RECEITA para DESPESA se já houver lançamentos (409 Conflict)
+        mockMvc.perform(put("/categorias/" + categoriaReceitaId)
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Salário Alterado Indevidamente",
+                        "tipo": "DESPESA",
+                        "descricao": "Tentativa de inverter tipo"
+                    }
+                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        // Mas permitir editar nome/descrição mantendo o mesmo tipo RECEITA (200 OK)
+        mockMvc.perform(put("/categorias/" + categoriaReceitaId)
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Salário",
+                        "tipo": "RECEITA",
+                        "descricao": "Renda mensal principal"
+                    }
+                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tipo").value("RECEITA"));
+
         // 8. VERIFICAR SE O SALDO DA CONTA ATUALIZOU PARA R$ 3200.00 (1000 + 2500 - 300, ignorando os 150 pendentes)
         mockMvc.perform(get("/contas/" + contaId)
                 .header("Authorization", bearerToken))
@@ -220,6 +268,52 @@ class FinanceiroApplicationTests {
         mockMvc.perform(delete("/contas/" + contaId)
                 .header("Authorization", bearerToken))
                 .andExpect(status().isConflict());
+
+        // 9.1. TESTAR INATIVAÇÃO E REATIVAÇÃO DE CONTA: Inativar bloqueia novos lançamentos e zera saldo ativo no Dashboard
+        mockMvc.perform(put("/contas/" + contaId)
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Conta Principal",
+                        "tipo": "CONTA_DIGITAL",
+                        "saldoInicial": 1000.00,
+                        "ativa": false
+                    }
+                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ativa").value(false));
+
+        mockMvc.perform(post("/lancamentos")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "descricao": "Tentativa em Conta Inativa",
+                        "valor": 50.00,
+                        "tipo": "DESPESA",
+                        "data": "2026-11-15",
+                        "status": "PAGO",
+                        "categoriaId": %d,
+                        "contaId": %d
+                    }
+                """.formatted(categoriaDespesaId, contaId)))
+                .andExpect(status().isBadRequest());
+
+        // Reativar conta para prosseguir com os testes do Dashboard
+        mockMvc.perform(put("/contas/" + contaId)
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Conta Principal",
+                        "tipo": "CONTA_DIGITAL",
+                        "saldoInicial": 1000.00,
+                        "ativa": true
+                    }
+                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ativa").value(true));
 
         // 10. TESTAR DASHBOARD GERAL (GET /dashboard)
         mockMvc.perform(get("/dashboard")
@@ -253,6 +347,79 @@ class FinanceiroApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.saldoTotal").value(3200.00))
                 .andExpect(jsonPath("$.resultadoFinanceiro").value(2200.00));
+
+        // 12.0. TESTAR COERÊNCIA TEMPORAL DO DASHBOARD (Jan/2020 não pode trazer lançamentos nem receitas futuras de Nov/2026)
+        mockMvc.perform(get("/dashboard/mensal")
+                .param("ano", "2020")
+                .param("mes", "1")
+                .header("Authorization", bearerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saldoTotal").value(1000.00))
+                .andExpect(jsonPath("$.ultimasMovimentacoes.length()").value(0));
+
+        // 12.1. TESTAR CÓDIGOS HTTP 4XX CORRETOS (404 Rota Inexistente, 405 Método Inválido, 400 Tipo Inválido)
+        mockMvc.perform(get("/rota-inexistente-teste")
+                .header("Authorization", bearerToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        mockMvc.perform(delete("/dashboard")
+                .header("Authorization", bearerToken))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        mockMvc.perform(get("/dashboard/mensal")
+                .param("ano", "abc")
+                .header("Authorization", bearerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        // 12.2. TESTAR VALORES-LIMITE (Ano extremo, Overflow Decimal > 13 dígitos e E-mail > 150 caracteres -> 400 Bad Request, nunca 500)
+        mockMvc.perform(get("/dashboard/mensal")
+                .param("ano", "1000000000")
+                .param("mes", "1")
+                .header("Authorization", bearerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        mockMvc.perform(post("/contas")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Conta Overflow",
+                        "tipo": "CARTEIRA",
+                        "saldoInicial": 9999999999999999.99
+                    }
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.saldoInicial").exists());
+
+        String emailMuitoLongo = "a".repeat(60) + "@" + "b".repeat(45) + "." + "c".repeat(45) + ".com";
+        mockMvc.perform(post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Teste Email Longo",
+                        "email": "%s",
+                        "senha": "senhaSegura123",
+                        "aceitouTermos": true
+                    }
+                """.formatted(emailMuitoLongo)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.email").exists());
+
+        mockMvc.perform(put("/categorias/abc")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Teste",
+                        "tipo": "DESPESA"
+                    }
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").exists());
 
 		// 13. CRIAR META FINANCEIRA COM 40% DE PROGRESSO (POST /metas)
         MvcResult resMeta = mockMvc.perform(post("/metas")
@@ -301,7 +468,7 @@ class FinanceiroApplicationTests {
                 .andExpect(jsonPath("$.percentualConcluido").value(100.00))
                 .andExpect(jsonPath("$.status").value("CONCLUIDA"));
 
-        // 16. TESTAR VALIDAÇÃO DE ERRO EM METAS: Valor objetivo zero deve dar 400 Bad Request
+        // 16. TESTAR VALIDAÇÃO DE ERRO EM METAS: Valor objetivo zero e Data Limite no passado devem dar 400 Bad Request
         mockMvc.perform(post("/metas")
                 .header("Authorization", bearerToken)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -311,6 +478,19 @@ class FinanceiroApplicationTests {
                         "valorObjetivo": 0.00,
                         "valorAtual": 0.00,
                         "dataLimite": "2027-12-31"
+                    }
+                """))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/metas")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Meta No Passado",
+                        "valorObjetivo": 1000.00,
+                        "valorAtual": 100.00,
+                        "dataLimite": "1999-01-01"
                     }
                 """))
                 .andExpect(status().isBadRequest());
@@ -333,6 +513,21 @@ class FinanceiroApplicationTests {
                 .andExpect(jsonPath("$.dataAceiteTermos").exists())
                 .andExpect(jsonPath("$.senha").doesNotExist()); // Garante que o hash da senha jamais vaza no JSON!
 
+        // 18.1. Tentar atualizar perfil com senhaAtual incorreta deve bloquear com 400 Bad Request
+        mockMvc.perform(put("/usuarios/me")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Tentativa Sem Senha Correta",
+                        "email": "ana.auto@teste.com",
+                        "senhaAtual": "senhaErrada999"
+                    }
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        // 18.2. Atualizar apenas o nome sem precisar trocar a senha (novaSenha omitida)
         mockMvc.perform(put("/usuarios/me")
                 .header("Authorization", bearerToken)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -340,13 +535,57 @@ class FinanceiroApplicationTests {
                     {
                         "nome": "Ana Atualizada LGPD",
                         "email": "ana.auto@teste.com",
-                        "senha": "senhaSegura123",
-                        "aceitouTermos": true
+                        "senhaAtual": "senhaSegura123"
                     }
                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nome").value("Ana Atualizada LGPD"))
                 .andExpect(jsonPath("$.dataAceiteTermos").exists());
+
+        // 18.3. Impedir reutilização da mesma senha atual ao informar novaSenha
+        mockMvc.perform(put("/usuarios/me")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Ana Atualizada LGPD",
+                        "email": "ana.auto@teste.com",
+                        "senhaAtual": "senhaSegura123",
+                        "novaSenha": "senhaSegura123"
+                    }
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        // 18.4. Alterar o próprio e-mail deve emitir um novo token JWT válido sem derrubar a sessão do titular
+        MvcResult resultadoTrocaEmail = mockMvc.perform(put("/usuarios/me")
+                .header("Authorization", bearerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Ana Atualizada LGPD",
+                        "email": "ana.novo@teste.com",
+                        "senhaAtual": "senhaSegura123"
+                    }
+                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("ana.novo@teste.com"))
+                .andExpect(jsonPath("$.token").exists())
+                .andReturn();
+
+        String bearerAntigo = bearerToken;
+        bearerToken = "Bearer " + extrairCampoJson(resultadoTrocaEmail, "token");
+
+        // O token antigo (com o e-mail anterior) deixa de ser aceito
+        mockMvc.perform(get("/usuarios/me")
+                .header("Authorization", bearerAntigo))
+                .andExpect(status().isUnauthorized());
+
+        // O novo token mantém o usuário autenticado normalmente
+        mockMvc.perform(get("/usuarios/me")
+                .header("Authorization", bearerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("ana.novo@teste.com"));
 
         // 19. TESTAR LGPD (Art. 8º): Recusar os termos de uso no cadastro deve bloquear com 400 Bad Request
         mockMvc.perform(post("/auth/register")
@@ -380,9 +619,9 @@ class FinanceiroApplicationTests {
                 .header("Authorization", bearerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nomeTitular").value("Ana Atualizada LGPD"))
-                .andExpect(jsonPath("$.emailTitular").value("ana.auto@teste.com"))
+                .andExpect(jsonPath("$.emailTitular").value("ana.novo@teste.com"))
                 .andExpect(jsonPath("$.dataAceiteTermosLgpd").exists())
-                .andExpect(jsonPath("$.categorias.length()").value(2))
+                .andExpect(jsonPath("$.categorias.length()").value(6))
                 .andExpect(jsonPath("$.contas.length()").value(1))
                 .andExpect(jsonPath("$.lancamentos.length()").value(3))
                 .andExpect(jsonPath("$.metasFinanceiras.length()").value(1));
@@ -400,7 +639,12 @@ class FinanceiroApplicationTests {
         // 22.2. Confirmar que o usuário foi realmente eliminado do bancSo tentando fazer login (Deve dar 401 Unauthorized)
         mockMvc.perform(post("/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(jsonLogin))
+                .content("""
+                    {
+                        "email": "ana.novo@teste.com",
+                        "senha": "senhaSegura123"
+                    }
+                """))
                 .andExpect(status().isUnauthorized());
 
         // 23. TESTAR SEGURANÇA CONTRA FORÇA BRUTA: 5 erros seguidos devem bloquear a 6ª tentativa com 429 Too Many Requests
@@ -418,11 +662,23 @@ class FinanceiroApplicationTests {
                     .andExpect(status().isUnauthorized());
         }
 
-        // Na 6ª tentativa, o sistema deve bloquear o ataque retornando 429 Too Many Requests!
+        // Na 6ª tentativa do mesmo IP, o sistema deve bloquear o ataque retornando 429 Too Many Requests!
         mockMvc.perform(post("/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(jsonTentativaInvasao))
                 .andExpect(status().isTooManyRequests());
+
+        // 23.1. ANTI-LOCKOUT DoS: Outro IP legítimo NÃO pode ficar bloqueado pelo ataque do IP invasor (retorna 401 normal em JSON, não 429)
+        mockMvc.perform(post("/auth/login")
+                .with(req -> {
+                    req.setRemoteAddr("10.20.30.40");
+                    return req;
+                })
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonTentativaInvasao))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.mensagem").exists());
 
         // 24. TESTAR BLINDAGEM CONTRA JSON MALFORMADO (OWASP / LGPD Art. 46): Deve retornar 400 com mensagem limpa
         mockMvc.perform(post("/auth/login")
@@ -431,7 +687,7 @@ class FinanceiroApplicationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.mensagem").exists());
 
-        // 25. TESTAR POLÍTICA DE SENHA FORTE (LGPD Art. 46): Senha sem números deve ser bloqueada com 400 Bad Request
+        // 25. TESTAR POLÍTICA DE SENHA FORTE (12+ caracteres, letras, números e sem espaços):
         mockMvc.perform(post("/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -439,6 +695,32 @@ class FinanceiroApplicationTests {
                         "nome": "Usuario Senha Fraca",
                         "email": "fraca@teste.com",
                         "senha": "apenasletras",
+                        "aceitouTermos": true
+                    }
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.senha").exists());
+
+        mockMvc.perform(post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Usuario Senha Com Espacos",
+                        "email": "espacos@teste.com",
+                        "senha": "          a1",
+                        "aceitouTermos": true
+                    }
+                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.senha").exists());
+
+        mockMvc.perform(post("/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                        "nome": "Usuario Senha Curta",
+                        "email": "curta@teste.com",
+                        "senha": "Curta123",
                         "aceitouTermos": true
                     }
                 """))

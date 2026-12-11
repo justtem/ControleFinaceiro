@@ -30,7 +30,7 @@ export default function AuthView({ onLoginSuccess, notify }) {
   const [senha, setSenha] = useState('');
   const [aceitouTermos, setAceitouTermos] = useState(false);
 
-  const tamOk = senha.length >= 8 && senha.length <= 100;
+  const tamOk = senha.length >= 12 && senha.length <= 100 && !/\s/.test(senha);
   const letraOk = /[A-Za-z]/.test(senha);
   const numOk = /\d/.test(senha);
 
@@ -351,12 +351,12 @@ export default function AuthView({ onLoginSuccess, notify }) {
                       id="reg-senha"
                       type="password"
                       required
-                      minLength={8}
+                      minLength={12}
                       maxLength={100}
                       className="input-shares"
                       value={senha}
                       onChange={(e) => setSenha(e.target.value)}
-                      placeholder="Mínimo de 8 caracteres"
+                      placeholder="Mínimo de 12 caracteres (sem espaços)"
                     />
                     <div
                       style={{
@@ -367,7 +367,7 @@ export default function AuthView({ onLoginSuccess, notify }) {
                       }}
                     >
                       <span className={`badge-shares ${tamOk ? 'badge-active' : 'badge-neutral'}`}>
-                        {tamOk ? <Check size={13} /> : <Circle size={13} />} 8+ caracteres
+                        {tamOk ? <Check size={13} /> : <Circle size={13} />} 12+ sem espaços
                       </span>
                       <span
                         className={`badge-shares ${letraOk ? 'badge-active' : 'badge-neutral'}`}

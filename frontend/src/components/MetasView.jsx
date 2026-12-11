@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, Pencil, Trash2, Check, X } from 'lucide-react';
 import { api } from '../services/api';
-import { formatCurrency, formatDate, STATUS_META_LABELS } from '../utils/formatters';
+import { formatCurrency, formatDate, getHojeIso, STATUS_META_LABELS } from '../utils/formatters';
 
 export default function MetasView({ notify }) {
   const [metas, setMetas] = useState([]);
@@ -111,7 +111,8 @@ export default function MetasView({ notify }) {
         <div className="grid-3">
           {metas.map((m) => {
             const perc = Number(m.percentualConcluido ?? 0);
-            const isConcluida = m.status === 'CONCLUIDA' || perc >= 100;
+            const isCancelada = m.status === 'CANCELADA';
+            const isConcluida = !isCancelada && (m.status === 'CONCLUIDA' || perc >= 100);
             const percLimitado = isConcluida ? 100 : Math.min(Math.max(perc, 0), 100);
             const dashOffset =
               circunferenciaAnel - (percLimitado / 100) * circunferenciaAnel;
@@ -120,6 +121,7 @@ export default function MetasView({ notify }) {
               <div
                 key={m.id}
                 className={`goal-card ${isConcluida ? 'completed' : ''}`}
+                style={{ opacity: isCancelada ? 0.68 : 1 }}
               >
                 {/* Topo: Badge de Status + Ações Discretas */}
                 <div
@@ -217,6 +219,8 @@ export default function MetasView({ notify }) {
                         stroke={
                           isConcluida
                             ? 'var(--color-porcelain)'
+                            : isCancelada
+                            ? 'var(--color-ash)'
                             : 'var(--color-signal-violet)'
                         }
                         strokeWidth="10"
@@ -405,11 +409,30 @@ export default function MetasView({ notify }) {
               <input
                 type="date"
                 required
+                min={!editandoId ? getHojeIso() : undefined}
                 className="input-shares tabular"
                 value={form.dataLimite}
                 onChange={(e) => setForm({ ...form, dataLimite: e.target.value })}
               />
             </div>
+            {editandoId && (
+              <div>
+                <label className="label-shares">Situação da Meta</label>
+                <select
+                  className="input-shares"
+                  value={form.status === 'CANCELADA' ? 'CANCELADA' : 'ATIVA'}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      status: e.target.value === 'CANCELADA' ? 'CANCELADA' : 'EM_ANDAMENTO',
+                    })
+                  }
+                >
+                  <option value="ATIVA">Ativa (progresso automático)</option>
+                  <option value="CANCELADA">Cancelada</option>
+                </select>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
               <button
                 type="button"

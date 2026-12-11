@@ -2,6 +2,7 @@ package com.Projeto.Financeiro.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -29,6 +30,13 @@ public class MetaFinanceiraService {
     // Cadastrar nova meta financeira
     public MetaFinanceiraResponse cadastrar(MetaFinanceiraRequest dados, Usuario usuario) {
 
+        if (dados.dataLimite().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "A data limite da meta não pode estar no passado"
+            );
+        }
+
         StatusMeta statusFinal = definirStatusAutomatico(
             dados.valorAtual(),
             dados.valorObjetivo(),
@@ -36,7 +44,7 @@ public class MetaFinanceiraService {
         );
 
         MetaFinanceira meta = new MetaFinanceira(
-            dados.nome(),
+            dados.nome().trim(),
             dados.valorObjetivo(),
             dados.valorAtual(),
             dados.dataLimite(),
@@ -76,13 +84,21 @@ public class MetaFinanceiraService {
 
         MetaFinanceira meta = buscarEntidadePorId(id, usuarioId);
 
+        if (!dados.dataLimite().equals(meta.getDataLimite())
+                && dados.dataLimite().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "A data limite da meta não pode estar no passado"
+            );
+        }
+
         StatusMeta statusFinal = definirStatusAutomatico(
             dados.valorAtual(),
             dados.valorObjetivo(),
             dados.status()
         );
 
-        meta.setNome(dados.nome());
+        meta.setNome(dados.nome().trim());
         meta.setValorObjetivo(dados.valorObjetivo());
         meta.setValorAtual(dados.valorAtual());
         meta.setDataLimite(dados.dataLimite());

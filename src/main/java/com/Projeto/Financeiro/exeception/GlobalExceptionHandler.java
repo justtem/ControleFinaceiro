@@ -6,10 +6,17 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -27,6 +34,66 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(erros);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Object> tratarTipoParametroInvalido(
+            MethodArgumentTypeMismatchException ex) {
+
+        Map<String, String> erro = new HashMap<>();
+        erro.put("mensagem", "O parâmetro '" + ex.getName() + "' recebeu um valor em formato inválido.");
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(erro);
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Object> tratarParametroAusente(
+            MissingServletRequestParameterException ex) {
+
+        Map<String, String> erro = new HashMap<>();
+        erro.put("mensagem", "O parâmetro obrigatório '" + ex.getParameterName() + "' não foi informado.");
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(erro);
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<Object> tratarRotaNaoEncontrada(
+            Exception ex) {
+
+        Map<String, String> erro = new HashMap<>();
+        erro.put("mensagem", "Recurso ou rota não encontrada.");
+
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(erro);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Object> tratarMetodoNaoPermitido(
+            HttpRequestMethodNotSupportedException ex) {
+
+        Map<String, String> erro = new HashMap<>();
+        erro.put("mensagem", "Método HTTP não permitido para esta rota.");
+
+        return ResponseEntity
+                .status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(erro);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<Object> tratarMediaTypeNaoSuportado(
+            HttpMediaTypeNotSupportedException ex) {
+
+        Map<String, String> erro = new HashMap<>();
+        erro.put("mensagem", "Formato de conteúdo não suportado. Utilize application/json.");
+
+        return ResponseEntity
+                .status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                .body(erro);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -47,6 +114,18 @@ public class GlobalExceptionHandler {
 
         Map<String, String> erro = new HashMap<>();
         erro.put("mensagem", ex.getReason());
+
+        return ResponseEntity
+                .status(ex.getStatusCode())
+                .body(erro);
+    }
+
+    @ExceptionHandler(ErrorResponseException.class)
+    public ResponseEntity<Object> tratarErrorResponsePadrao(
+            ErrorResponseException ex) {
+
+        Map<String, String> erro = new HashMap<>();
+        erro.put("mensagem", "Não foi possível processar a requisição HTTP.");
 
         return ResponseEntity
                 .status(ex.getStatusCode())

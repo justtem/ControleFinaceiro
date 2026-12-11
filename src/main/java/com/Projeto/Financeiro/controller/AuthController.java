@@ -1,6 +1,7 @@
 package com.Projeto.Financeiro.controller;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import com.Projeto.Financeiro.model.Usuario;
 import com.Projeto.Financeiro.security.JwtService;
 import com.Projeto.Financeiro.service.UsuarioService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 @RestController
@@ -51,7 +53,7 @@ public class AuthController {
 
     // CADASTRO
     @PostMapping("/register")
-    public ResponseEntity<String> cadastrar(
+    public ResponseEntity<Map<String, String>> cadastrar(
             @Valid @RequestBody UsuarioRequest request) {
 
         Usuario usuario = new Usuario();
@@ -65,24 +67,26 @@ public class AuthController {
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body("Usuário cadastrado com sucesso!");
+                .body(Map.of("mensagem", "Usuário cadastrado com sucesso!"));
     }
 
     // LOGIN
     @PostMapping("/login")
     public ResponseEntity<?> login(
-            @Valid @RequestBody LoginRequest request) {
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
 
         Optional<Usuario> usuarioAutenticado =
                 usuarioService.autenticar(
                     request.getEmail(),
-                    request.getSenha()
+                    request.getSenha(),
+                    httpRequest.getRemoteAddr()
                 );
 
         if (usuarioAutenticado.isEmpty()) {
             return ResponseEntity
                     .status(HttpStatus.UNAUTHORIZED)
-                    .body("E-mail ou senha inválidos.");
+                    .body(Map.of("mensagem", "E-mail ou senha inválidos."));
         }
 
         String token = jwtService.gerarTokens(
